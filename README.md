@@ -30,10 +30,6 @@ javac -d .\out $arquivos
 java -cp .\out br.edu.ifpe.reservas.app.App
 ```
 
-O primeiro comando compila todos os arquivos `.java` encontrados em `src` e grava os arquivos compilados na pasta `out`. O segundo inicia a classe `App`.
-
-Na inicialização, o sistema tenta carregar `dados/ambientes.csv` e `dados/reservas.csv`. Se ainda não houver ambientes cadastrados, ele cria três ambientes padrão. Ao escolher a opção `0` para sair, o programa salva o estado atual nos arquivos CSV. Por isso, execute-o a partir da raiz do projeto para que os caminhos relativos da pasta `dados` apontem para o local esperado.
-
 ## Estrutura do projeto
 
 ```text
