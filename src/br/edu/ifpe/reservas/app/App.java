@@ -1,49 +1,136 @@
 package br.edu.ifpe.reservas.app;
 
+import br.edu.ifpe.reservas.excecao.ConflitoDeHorarioException;
 import br.edu.ifpe.reservas.excecao.RegraDeReservaException;
 import br.edu.ifpe.reservas.modelo.Ambiente;
 import br.edu.ifpe.reservas.modelo.CabineIndividual;
 import br.edu.ifpe.reservas.modelo.Reserva;
 import br.edu.ifpe.reservas.modelo.SalaDeEstudo;
 import br.edu.ifpe.reservas.modelo.SalaDeReuniao;
-import br.edu.ifpe.reservas.modelo.Tempo;
+import br.edu.ifpe.reservas.servico.GerenciadorReservas;
+import br.edu.ifpe.reservas.servico.ResumoOcupacao;
 
 import java.util.List;
+import java.util.Scanner;
 
-/** main PROVISÓRIO: só testa o modelo e o conflitaCom. O menu real vem no próximo commit. */
+/** Interface de linha de comando: só lê, mostra e trata erros. Regras ficam no serviço. */
 public class App {
 
-    public static void main(String[] args) throws RegraDeReservaException {
-        List<Ambiente> ambientes = List.of(
-                new SalaDeEstudo("SE01", "Sala de Estudo 1", 8),
-                new CabineIndividual("CI01", "Cabine Individual 1", 1),
-                new SalaDeReuniao("SR01", "Sala de Reunião 1", 12));
+    private static final Scanner TECLADO = new Scanner(System.in);
+    private static final GerenciadorReservas GERENCIADOR = new GerenciadorReservas();
 
-        // Polimorfismo: a lista é da superclasse, cada objeto responde com os seus limites.
-        for (Ambiente a : ambientes) {
-            System.out.printf("%s: máx %s, abre %s, fecha %s%n", a.tipo(),
-                    Tempo.formatarDuracao(a.duracaoMaximaMinutos()),
-                    Tempo.minutosParaTexto(a.aberturaMinutos()),
-                    Tempo.minutosParaTexto(a.fechamentoMinutos()));
-        }
-
-        Ambiente sala = ambientes.get(0);
-        Reserva base = nova(1, sala, "12/11/2026", "14:00", "16:00");
-        Reserva sobrepoe = nova(2, sala, "12/11/2026", "15:00", "17:00");
-        Reserva encosta = nova(3, sala, "12/11/2026", "16:00", "17:00");
-        Reserva outroDia = nova(4, sala, "13/11/2026", "14:00", "16:00");
-        Reserva outraSala = nova(5, ambientes.get(2), "12/11/2026", "14:00", "16:00");
-
-        System.out.println("Sobrepõe (esperado true):   " + base.conflitaCom(sobrepoe));
-        System.out.println("Encosta (esperado false):   " + base.conflitaCom(encosta));
-        System.out.println("Outro dia (esperado false): " + base.conflitaCom(outroDia));
-        System.out.println("Outro ambiente (false):     " + base.conflitaCom(outraSala));
-        System.out.println(base.paraCsv());
+    public static void main(String[] args) {
+        preCadastrar();
+        int opcao;
+        do {
+            mostrarMenu();
+            opcao = lerInteiro("Opção: ");
+            try {
+                executar(opcao);
+            } catch (RegraDeReservaException | ConflitoDeHorarioException e) {
+                System.out.println("Não foi possível: " + e.getMessage());
+            } catch (IllegalArgumentException e) {
+                System.out.println("Dado inválido: " + e.getMessage());
+            }
+        } while (opcao != 0);
+        System.out.println("Até logo!");
     }
 
-    private static Reserva nova(int numero, Ambiente ambiente, String data, String inicio, String fim)
-            throws RegraDeReservaException {
-        return new Reserva(numero, ambiente, "Teste", data, Tempo.textoParaMinutos(inicio),
-                Tempo.textoParaMinutos(fim), "Teste do modelo");
+    private static void preCadastrar() {
+        try {
+            GERENCIADOR.cadastrar(new SalaDeEstudo("SE01", "Sala de Estudo 1", 8));
+            GERENCIADOR.cadastrar(new CabineIndividual("CI01", "Cabine Individual 1", 1));
+            GERENCIADOR.cadastrar(new SalaDeReuniao("SR01", "Sala de Reunião 1", 12));
+        } catch (RegraDeReservaException e) {
+            System.out.println(e.getMessage());
+        }
+    }
+
+    private static void mostrarMenu() {
+        System.out.printf("%nAmbientes: %d | Reservas: %d%n", GERENCIADOR.quantidadeAmbientes(),
+                GERENCIADOR.quantidadeReservas());
+        System.out.println("1. Cadastrar ambiente  2. Reservar  3. Cancelar  4. Agenda do dia");
+        System.out.println("5. Horas por ambiente  6. Solicitantes distintos  7. Listar ambientes  0. Sair");
+    }
+
+    private static void executar(int opcao) throws RegraDeReservaException, ConflitoDeHorarioException {
+        switch (opcao) {
+            case 1 -> cadastrarAmbiente();
+            case 2 -> reservar();
+            case 3 -> cancelar();
+            case 4 -> agendaDoDia();
+            case 5 -> horasPorAmbiente();
+            case 6 -> solicitantes();
+            case 7 -> GERENCIADOR.listarAmbientes().forEach(a -> System.out.println("  " + a));
+            case 0 -> { }
+            default -> System.out.println("Opção inexistente.");
+        }
+    }
+
+    private static void cadastrarAmbiente() throws RegraDeReservaException {
+        int tipo = lerInteiro("Tipo (1-SalaDeEstudo 2-CabineIndividual 3-SalaDeReuniao): ");
+        String codigo = lerTexto("Código: ");
+        String nome = lerTexto("Nome: ");
+        int capacidade = lerInteiro("Capacidade: ");
+        Ambiente ambiente = switch (tipo) {
+            case 1 -> new SalaDeEstudo(codigo, nome, capacidade);
+            case 2 -> new CabineIndividual(codigo, nome, capacidade);
+            case 3 -> new SalaDeReuniao(codigo, nome, capacidade);
+            default -> throw new IllegalArgumentException("Tipo de ambiente inexistente.");
+        };
+        GERENCIADOR.cadastrar(ambiente);
+        System.out.println("Ambiente cadastrado: " + ambiente);
+    }
+
+    private static void reservar() throws RegraDeReservaException, ConflitoDeHorarioException {
+        String codigo = lerTexto("Ambiente (código): ");
+        String solicitante = lerTexto("Solicitante: ");
+        String data = lerTexto("Data (dd/MM/yyyy): ");
+        String inicio = lerTexto("Início (HH:mm): ");
+        String fim = lerTexto("Fim (HH:mm): ");
+        String finalidade = lerTexto("Finalidade: ");
+        Reserva reserva = GERENCIADOR.reservar(codigo, solicitante, data, inicio, fim, finalidade);
+        System.out.println("Reserva confirmada: " + reserva);
+    }
+
+    private static void cancelar() throws RegraDeReservaException {
+        int numero = lerInteiro("Número da reserva: ");
+        System.out.println("Cancelada: " + GERENCIADOR.cancelar(numero));
+    }
+
+    private static void agendaDoDia() throws RegraDeReservaException {
+        String data = lerTexto("Data (dd/MM/yyyy): ");
+        List<Reserva> agenda = GERENCIADOR.listarPorData(data);
+        if (agenda.isEmpty()) {
+            System.out.println("Nenhuma reserva nesse dia.");
+        }
+        agenda.forEach(r -> System.out.println("  " + r));
+    }
+
+    private static void horasPorAmbiente() {
+        for (ResumoOcupacao r : GERENCIADOR.resumoOcupacao()) {
+            System.out.printf("  %s - %s: %s em %d reserva(s)%n", r.codigo(), r.nome(),
+                    r.horasTexto(), r.quantidadeReservas());
+        }
+    }
+
+    private static void solicitantes() {
+        System.out.println("Solicitantes distintos: " + GERENCIADOR.solicitantesDistintos().size());
+        GERENCIADOR.solicitantesDistintos().forEach(s -> System.out.println("  " + s));
+    }
+
+    private static String lerTexto(String mensagem) {
+        System.out.print(mensagem);
+        return TECLADO.nextLine();
+    }
+
+    private static int lerInteiro(String mensagem) {
+        while (true) {
+            try {
+                return Integer.parseInt(lerTexto(mensagem).trim());
+            } catch (NumberFormatException e) {
+                System.out.println("Digite um número inteiro.");
+            }
+        }
     }
 }
