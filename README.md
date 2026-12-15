@@ -82,6 +82,3 @@ Prova-de-POO/
 - `;` é rejeitado em qualquer texto digitado, pois é o separador do CSV.
 - Linhas em branco ou inválidas nos CSV são ignoradas ao carregar.
 - Próximo número de reserva = maior número existente + 1.
-
-## Uso de IA
-"Usei o Claude como apoio para gerar a estrutura inicial do projeto e explicar o código. Li, testei e estudei o código para explicá-lo na arguição."
