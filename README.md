@@ -21,13 +21,13 @@ O projeto demonstra conceitos de Programação Orientada a Objetos, incluindo ab
 - **Terminal/console:** interface de interação com o usuário.
 - **JDK:** ferramentas de compilação e execução Java. O projeto não utiliza Maven nem Gradle.
 
-## Como compilar e executar
-
-Execute os comandos abaixo a partir da pasta principal do repositório, onde ficam as pastas `src` e `dados`:
-
+## Como compilar e executar no PowerShell
+ 
 ```bash
-javac -d out $(find src -name '*.java')
-java -cp out br.edu.ifpe.reservas.app.App
+New-Item -ItemType Directory -Force out | Out-Null
+$arquivos = Get-ChildItem -Path .\src -Recurse -Filter *.java | ForEach-Object { $_.FullName }
+javac -d .\out $arquivos
+java -cp .\out br.edu.ifpe.reservas.app.App
 ```
 
 O primeiro comando compila todos os arquivos `.java` encontrados em `src` e grava os arquivos compilados na pasta `out`. O segundo inicia a classe `App`.
