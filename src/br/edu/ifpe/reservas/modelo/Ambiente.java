@@ -1,5 +1,8 @@
 package br.edu.ifpe.reservas.modelo;
 
+import java.time.Duration;
+import java.time.LocalTime;
+
 /** Superclasse abstrata de todo ambiente reservável da biblioteca. */
 public abstract class Ambiente implements Exportavel {
 
@@ -31,11 +34,13 @@ public abstract class Ambiente implements Exportavel {
     // Métodos abstratos: cada subclasse define os seus limites (polimorfismo).
     public abstract String tipo();
 
-    public abstract int duracaoMaximaMinutos();
+    public abstract Duration duracaoMaxima();
 
-    public abstract int aberturaMinutos();
+    public abstract LocalTime abertura();
 
-    public abstract int fechamentoMinutos();
+    public abstract LocalTime fechamento();
+
+    public abstract int antecedenciaMinimaDias();
 
     @Override
     public String paraCsv() {

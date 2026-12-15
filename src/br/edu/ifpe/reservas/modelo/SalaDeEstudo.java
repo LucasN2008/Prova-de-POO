@@ -1,5 +1,8 @@
 package br.edu.ifpe.reservas.modelo;
 
+import java.time.Duration;
+import java.time.LocalTime;
+
 public class SalaDeEstudo extends Ambiente {
 
     public SalaDeEstudo(String codigo, String nome, int capacidade) {
@@ -12,17 +15,22 @@ public class SalaDeEstudo extends Ambiente {
     }
 
     @Override
-    public int duracaoMaximaMinutos() {
-        return 180; // 3 horas
+    public Duration duracaoMaxima() {
+        return Duration.ofHours(3);
     }
 
     @Override
-    public int aberturaMinutos() {
-        return 420; // 07:00
+    public LocalTime abertura() {
+        return LocalTime.of(7, 0);
     }
 
     @Override
-    public int fechamentoMinutos() {
-        return 1320; // 22:00
+    public LocalTime fechamento() {
+        return LocalTime.of(22, 0);
+    }
+
+    @Override
+    public int antecedenciaMinimaDias() {
+        return 0;
     }
 }

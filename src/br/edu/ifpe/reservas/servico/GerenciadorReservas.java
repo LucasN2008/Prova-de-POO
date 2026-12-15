@@ -3,9 +3,13 @@ package br.edu.ifpe.reservas.servico;
 import br.edu.ifpe.reservas.excecao.ConflitoDeHorarioException;
 import br.edu.ifpe.reservas.excecao.RegraDeReservaException;
 import br.edu.ifpe.reservas.modelo.Ambiente;
+import br.edu.ifpe.reservas.modelo.Formatos;
 import br.edu.ifpe.reservas.modelo.Reserva;
-import br.edu.ifpe.reservas.modelo.Tempo;
 
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -15,7 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Regras de negócio: cadastro, reserva, cancelamento e consultas. */
+/** Regras de negócio: cadastro, reserva, cancelamento, consultas e restauração dos dados. */
 public class GerenciadorReservas {
 
     private final Map<String, Ambiente> ambientes = new HashMap<>();
@@ -37,14 +41,14 @@ public class GerenciadorReservas {
         return ambiente;
     }
 
-    public Reserva reservar(String codigo, String solicitante, String data,
-                            String inicioTexto, String fimTexto, String finalidade)
+    /** "hoje" entra como parâmetro: o método fica testável e não depende do relógio. */
+    public Reserva reservar(String codigo, String solicitante, LocalDate data,
+                            LocalTime inicio, LocalTime fim, String finalidade, LocalDate hoje)
             throws RegraDeReservaException, ConflitoDeHorarioException {
         Ambiente ambiente = buscar(codigo);
-        int inicio = Tempo.textoParaMinutos(inicioTexto);
-        int fim = Tempo.textoParaMinutos(fimTexto);
         Reserva nova = new Reserva(proximoNumero, ambiente, solicitante, data, inicio, fim, finalidade);
 
+        validarData(ambiente, data, hoje);
         validarLimites(ambiente, nova);
         for (Reserva existente : reservas) {
             if (nova.conflitaCom(existente)) {
@@ -56,17 +60,28 @@ public class GerenciadorReservas {
         return nova;
     }
 
+    private void validarData(Ambiente ambiente, LocalDate data, LocalDate hoje) throws RegraDeReservaException {
+        if (data.isBefore(hoje)) {
+            throw new RegraDeReservaException("Essa data já passou.");
+        }
+        long diasDeAntecedencia = ChronoUnit.DAYS.between(hoje, data);
+        if (diasDeAntecedencia < ambiente.antecedenciaMinimaDias()) {
+            throw new RegraDeReservaException(ambiente.tipo() + " exige antecedência mínima de "
+                    + ambiente.antecedenciaMinimaDias() + " dia(s).");
+        }
+    }
+
     // O gerenciador só enxerga Ambiente: quem decide os limites é a subclasse (polimorfismo).
     private void validarLimites(Ambiente ambiente, Reserva reserva) throws RegraDeReservaException {
-        if (reserva.duracaoMinutos() > ambiente.duracaoMaximaMinutos()) {
+        if (reserva.duracao().compareTo(ambiente.duracaoMaxima()) > 0) {
             throw new RegraDeReservaException("Duração máxima de " + ambiente.tipo() + ": "
-                    + Tempo.formatarDuracao(ambiente.duracaoMaximaMinutos()) + ".");
+                    + Formatos.formatarDuracao(ambiente.duracaoMaxima()) + ".");
         }
-        if (reserva.getInicio() < ambiente.aberturaMinutos()
-                || reserva.getFim() > ambiente.fechamentoMinutos()) {
+        if (reserva.getInicio().isBefore(ambiente.abertura())
+                || reserva.getFim().isAfter(ambiente.fechamento())) {
             throw new RegraDeReservaException("Funcionamento de " + ambiente.tipo() + ": "
-                    + Tempo.minutosParaTexto(ambiente.aberturaMinutos()) + " às "
-                    + Tempo.minutosParaTexto(ambiente.fechamentoMinutos()) + ".");
+                    + ambiente.abertura().format(Formatos.HORA) + " às "
+                    + ambiente.fechamento().format(Formatos.HORA) + ".");
         }
     }
 
@@ -80,20 +95,19 @@ public class GerenciadorReservas {
     }
 
     /** Agenda de um dia, ordenada por horário de início. */
-    public List<Reserva> listarPorData(String data) throws RegraDeReservaException {
-        String dia = Tempo.normalizarData(data);
+    public List<Reserva> listarPorData(LocalDate data) {
         List<Reserva> resultado = new ArrayList<>();
         for (Reserva r : reservas) {
-            if (r.getData().equals(dia)) {
+            if (r.getData().equals(data)) {
                 resultado.add(r);
             }
         }
-        resultado.sort(Comparator.comparingInt(Reserva::getInicio));
+        resultado.sort(Comparator.comparing(Reserva::getInicio));
         return resultado;
     }
 
     /** Sobrecarga: agenda de um dia apenas de um ambiente. */
-    public List<Reserva> listarPorData(String data, String codigo) throws RegraDeReservaException {
+    public List<Reserva> listarPorData(LocalDate data, String codigo) throws RegraDeReservaException {
         Ambiente ambiente = buscar(codigo);
         List<Reserva> resultado = new ArrayList<>();
         for (Reserva r : listarPorData(data)) {
@@ -104,17 +118,17 @@ public class GerenciadorReservas {
         return resultado;
     }
 
-    /** Total de minutos reservados por código de ambiente. */
-    public Map<String, Integer> totalMinutosPorAmbiente() {
-        Map<String, Integer> totais = new HashMap<>();
+    /** Total reservado por código de ambiente. */
+    public Map<String, Duration> totalPorAmbiente() {
+        Map<String, Duration> totais = new HashMap<>();
         for (Reserva r : reservas) {
-            totais.merge(r.getAmbiente().getCodigo(), r.duracaoMinutos(), Integer::sum);
+            totais.merge(r.getAmbiente().getCodigo(), r.duracao(), Duration::plus);
         }
         return totais;
     }
 
     public List<ResumoOcupacao> resumoOcupacao() {
-        Map<String, Integer> totais = totalMinutosPorAmbiente();
+        Map<String, Duration> totais = totalPorAmbiente();
         List<ResumoOcupacao> resumos = new ArrayList<>();
         for (Ambiente a : ambientes.values()) {
             int quantidade = 0;
@@ -124,7 +138,7 @@ public class GerenciadorReservas {
                 }
             }
             resumos.add(new ResumoOcupacao(a.getCodigo(), a.getNome(),
-                    totais.getOrDefault(a.getCodigo(), 0), quantidade));
+                    totais.getOrDefault(a.getCodigo(), Duration.ZERO), quantidade));
         }
         resumos.sort(Comparator.comparing(ResumoOcupacao::codigo));
         return resumos;
@@ -138,6 +152,17 @@ public class GerenciadorReservas {
         return solicitantes;
     }
 
+    /** Recebe os dados lidos dos arquivos; o próximo número será o maior existente + 1 (RN7). */
+    public void restaurar(Collection<Ambiente> ambientesLidos, Collection<Reserva> reservasLidas) {
+        for (Ambiente a : ambientesLidos) {
+            ambientes.putIfAbsent(a.getCodigo(), a);
+        }
+        for (Reserva r : reservasLidas) {
+            reservas.add(r);
+            proximoNumero = Math.max(proximoNumero, r.getNumero() + 1);
+        }
+    }
+
     public int quantidadeAmbientes() {
         return ambientes.size();
     }
@@ -146,9 +171,13 @@ public class GerenciadorReservas {
         return reservas.size();
     }
 
-    public Collection<Ambiente> listarAmbientes() {
+    public List<Ambiente> listarAmbientes() {
         List<Ambiente> lista = new ArrayList<>(ambientes.values());
         lista.sort(Comparator.comparing(Ambiente::getCodigo));
         return lista;
+    }
+
+    public List<Reserva> listarReservas() {
+        return new ArrayList<>(reservas);
     }
 }

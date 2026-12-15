@@ -4,13 +4,20 @@ import br.edu.ifpe.reservas.excecao.ConflitoDeHorarioException;
 import br.edu.ifpe.reservas.excecao.RegraDeReservaException;
 import br.edu.ifpe.reservas.modelo.Ambiente;
 import br.edu.ifpe.reservas.modelo.CabineIndividual;
+import br.edu.ifpe.reservas.modelo.Formatos;
 import br.edu.ifpe.reservas.modelo.Reserva;
 import br.edu.ifpe.reservas.modelo.SalaDeEstudo;
 import br.edu.ifpe.reservas.modelo.SalaDeReuniao;
+import br.edu.ifpe.reservas.persistencia.RepositorioCsv;
 import br.edu.ifpe.reservas.servico.GerenciadorReservas;
 import br.edu.ifpe.reservas.servico.ResumoOcupacao;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Scanner;
 
 /** Interface de linha de comando: só lê, mostra e trata erros. Regras ficam no serviço. */
@@ -18,9 +25,12 @@ public class App {
 
     private static final Scanner TECLADO = new Scanner(System.in);
     private static final GerenciadorReservas GERENCIADOR = new GerenciadorReservas();
+    private static final RepositorioCsv REPOSITORIO = new RepositorioCsv(Path.of("dados"));
+    private static final LocalDate HOJE = LocalDate.now();
 
     public static void main(String[] args) {
-        preCadastrar();
+        carregarDados();
+        System.out.println("Hoje: " + HOJE.format(Formatos.DATA));
         int opcao;
         do {
             mostrarMenu();
@@ -33,7 +43,33 @@ public class App {
                 System.out.println("Dado inválido: " + e.getMessage());
             }
         } while (opcao != 0);
+        salvarDados();
         System.out.println("Até logo!");
+    }
+
+    private static void carregarDados() {
+        try {
+            List<Ambiente> ambientes = REPOSITORIO.carregarAmbientes();
+            Map<String, Ambiente> porCodigo = new HashMap<>();
+            for (Ambiente a : ambientes) {
+                porCodigo.put(a.getCodigo(), a);
+            }
+            GERENCIADOR.restaurar(ambientes, REPOSITORIO.carregarReservas(porCodigo));
+        } catch (IOException e) {
+            System.out.println("Não foi possível ler os arquivos: " + e.getMessage());
+        }
+        if (GERENCIADOR.quantidadeAmbientes() == 0) {
+            preCadastrar();
+        }
+    }
+
+    private static void salvarDados() {
+        try {
+            REPOSITORIO.salvar(GERENCIADOR.listarAmbientes(), GERENCIADOR.listarReservas());
+            System.out.println("Dados salvos na pasta dados/.");
+        } catch (IOException e) {
+            System.out.println("Erro ao salvar os dados: " + e.getMessage());
+        }
     }
 
     private static void preCadastrar() {
@@ -85,11 +121,11 @@ public class App {
     private static void reservar() throws RegraDeReservaException, ConflitoDeHorarioException {
         String codigo = lerTexto("Ambiente (código): ");
         String solicitante = lerTexto("Solicitante: ");
-        String data = lerTexto("Data (dd/MM/yyyy): ");
-        String inicio = lerTexto("Início (HH:mm): ");
-        String fim = lerTexto("Fim (HH:mm): ");
+        var data = Formatos.lerData(lerTexto("Data (dd/MM/yyyy): "));
+        var inicio = Formatos.lerHora(lerTexto("Início (HH:mm): "));
+        var fim = Formatos.lerHora(lerTexto("Fim (HH:mm): "));
         String finalidade = lerTexto("Finalidade: ");
-        Reserva reserva = GERENCIADOR.reservar(codigo, solicitante, data, inicio, fim, finalidade);
+        Reserva reserva = GERENCIADOR.reservar(codigo, solicitante, data, inicio, fim, finalidade, HOJE);
         System.out.println("Reserva confirmada: " + reserva);
     }
 
@@ -99,7 +135,7 @@ public class App {
     }
 
     private static void agendaDoDia() throws RegraDeReservaException {
-        String data = lerTexto("Data (dd/MM/yyyy): ");
+        LocalDate data = Formatos.lerData(lerTexto("Data (dd/MM/yyyy): "));
         List<Reserva> agenda = GERENCIADOR.listarPorData(data);
         if (agenda.isEmpty()) {
             System.out.println("Nenhuma reserva nesse dia.");
